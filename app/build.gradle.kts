@@ -16,8 +16,8 @@ android {
         applicationId = "app.schoolday"
         minSdk = 31 // Android 12
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.3"
+        versionCode = 8
+        versionName = "1.3.1"
         // Where the app looks for updates; set in gradle.properties (empty = updates off).
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"${providers.gradleProperty("updateManifestUrl").getOrElse("")}\"")
     }

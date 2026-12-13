@@ -10,6 +10,17 @@ data class ChangelogEntry(val code: Int, val name: String, val en: List<String>,
 object Changelog {
     val entries = listOf(
         ChangelogEntry(
+            8, "1.3.1",
+            en = listOf(
+                "No lunch notification when your lunch is cancelled, even if you cancelled it on the iCanteen website.",
+                "When iCanteen is down, the notification no longer shows lunch 1 as yours by mistake.",
+            ),
+            cs = listOf(
+                "Když máš oběd zrušený, oznámení o obědě nepřijde, ani když ho zrušíš na webu iCanteen.",
+                "Když iCanteen nefunguje, oznámení už omylem neukazuje oběd 1 jako tvůj.",
+            ),
+        ),
+        ChangelogEntry(
             7, "1.3",
             en = listOf(
                 "Home screen widgets: timetable with a menu switch, timetable only, and menu only. Set their background and transparency in Settings.",
