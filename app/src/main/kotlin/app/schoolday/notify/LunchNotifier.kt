@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.schoolday.R
 import app.schoolday.app
+import app.schoolday.data.LunchSource
 import app.schoolday.data.TimetableMode
 import app.schoolday.logic.AFTER_SCHOOL_LEAD
 import app.schoolday.logic.LunchWindow
@@ -25,6 +26,12 @@ import app.schoolday.logic.shortDish
 import app.schoolday.ui.MainActivity
 import app.schoolday.ui.S
 import app.schoolday.work.SyncWorker
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -117,15 +124,21 @@ object LunchNotifier {
         ctx.getSharedPreferences("notif", Context.MODE_PRIVATE).edit().putString("shown", LocalDate.now().toString()).apply()
 
     fun show(ctx: Context, w: LunchWindow, force: Boolean = false) {
+        // Nothing ordered (or cancelled since it was shown): no notification.
+        val title = mealTitle(ctx) ?: run { cancel(ctx); return }
         if (!force && shownToday(ctx)) return
-        val title = mealTitle(ctx) ?: return
         post(ctx, title, w.text(), until = millisAt(LocalDate.now(), w.end))
         markShown(ctx)
     }
 
     /** Text for the notification, or null when iCanteen says no lunch is ordered today. */
     private fun mealTitle(ctx: Context): String? {
-        val menu = ctx.app.repo.cachedLunch() ?: return S.notifFallback
+        val repo = ctx.app.repo
+        val saved = repo.cachedLunch()
+        // Logged in, but only the school website's menu is saved (iCanteen was down): it can't tell
+        // what you ordered or cancelled, so go by the last orders iCanteen gave us.
+        val menu = (if (ctx.app.prefs.value.hasICanteen && saved?.source != LunchSource.ICanteen) repo.cachedOrders() else saved)
+            ?: return S.notifFallback
         val day = menu.day(LocalDate.now()) ?: return S.notifFallback
         val (meal, _) = menu.myMeal(day) ?: return null
         return shortDish(meal.name)
@@ -174,8 +187,31 @@ object LunchNotifier {
 }
 
 class LunchReceiver : BroadcastReceiver() {
-    /** Shows today's notification and sets the alarm for the next lunch. */
-    override fun onReceive(context: Context, intent: Intent) = LunchNotifier.reschedule(context)
+    /**
+     * Shows today's notification and sets the alarm for the next lunch. Checks iCanteen first, so a
+     * lunch cancelled on its website since the last refresh isn't announced. Android gives an alarm
+     * about 10 seconds, so after [CHECK_MS] the saved orders are used instead.
+     */
+    override fun onReceive(context: Context, intent: Intent) {
+        val ctx = context.applicationContext
+        val done = goAsync()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope.launch {
+            try {
+                val s = ctx.app.prefs.value
+                if (s.lunchNotification && s.hasICanteen) {
+                    // Its own job: a blocking request can't be interrupted, only no longer waited for.
+                    val check = scope.async { ctx.app.repo.refreshOrders() }
+                    withTimeoutOrNull(CHECK_MS) { check.await() }
+                }
+                LunchNotifier.reschedule(ctx)
+            } finally {
+                done.finish()
+            }
+        }
+    }
+
+    private companion object { const val CHECK_MS = 7_000L }
 }
 
 class BootReceiver : BroadcastReceiver() {

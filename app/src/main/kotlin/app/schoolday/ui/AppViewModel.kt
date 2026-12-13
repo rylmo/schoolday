@@ -229,6 +229,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun logoutICanteen() {
         repo.prefs.update { it.copy(icUser = "", icPass = "") }
+        repo.forgetOrders()
         refreshLunch(force = true)
     }
 

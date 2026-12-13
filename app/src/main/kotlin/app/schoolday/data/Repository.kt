@@ -61,6 +61,30 @@ class Repository(private val context: Context, val prefs: Prefs) {
         return cachedTimetable(s.myClass, mode)?.let { Groups.filter(it, Groups.hidden(s.groups)) }
     }
 
+    /**
+     * The last menu iCanteen itself gave us. When iCanteen is down, lunch.json holds the school
+     * website's menu, which doesn't know what you ordered or cancelled; this still does.
+     */
+    fun cachedOrders(): LunchMenu? = readCache("orders.json", LunchMenu.serializer())
+
+    private fun saveOrders(menu: LunchMenu) {
+        writeCache("lunch.json", LunchMenu.serializer(), menu)
+        writeCache("orders.json", LunchMenu.serializer(), menu)
+    }
+
+    /** After logging out: the saved orders belong to that account. */
+    fun forgetOrders() { runCatching { File(dir, "orders.json").delete() } }
+
+    /** Current orders straight from iCanteen. If it can't be reached, the saved ones stay as they are. */
+    suspend fun refreshOrders() = withContext(Dispatchers.IO) {
+        val ic = icanteen() ?: return@withContext
+        try {
+            saveOrders(merge(icLock.withLock { ic.fetchMenu() }))
+        } catch (e: Exception) {
+            noteError("orders", e)
+        }
+    }
+
     fun cachedLunch(): LunchMenu? = readCache("lunch.json", LunchMenu.serializer())
     fun cachedClasses(): List<SchoolClass>? = readCache("classes.json", ListSerializer(SchoolClass.serializer()))
 
@@ -123,7 +147,7 @@ class Repository(private val context: Context, val prefs: Prefs) {
         if (ic != null) {
             try {
                 val menu = merge(icLock.withLock { ic.fetchMenu() }, force)
-                writeCache("lunch.json", LunchMenu.serializer(), menu)
+                saveOrders(menu)
                 return@withContext Loaded(menu)
             } catch (e: Exception) {
                 noteError("icanteen", e)
@@ -183,7 +207,7 @@ class Repository(private val context: Context, val prefs: Prefs) {
                 after
             }
             val menu = merge(result)
-            writeCache("lunch.json", LunchMenu.serializer(), menu)
+            saveOrders(menu)
             Loaded(menu)
         } catch (e: Exception) {
             noteError("order", e)
